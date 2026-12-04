@@ -1,0 +1,339 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'suzuki_tomoaki@hirayama.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidExternalId(val) {
+      return val is string && val.size() >= 8 && val.size() <= 128 && val.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidAttachmentExternalIds(arr) {
+      return arr is list &&
+        arr.size() <= 10 &&
+        (arr.size() < 1 || isValidExternalId(arr[0])) &&
+        (arr.size() < 2 || isValidExternalId(arr[1])) &&
+        (arr.size() < 3 || isValidExternalId(arr[2])) &&
+        (arr.size() < 4 || isValidExternalId(arr[3])) &&
+        (arr.size() < 5 || isValidExternalId(arr[4])) &&
+        (arr.size() < 6 || isValidExternalId(arr[5])) &&
+        (arr.size() < 7 || isValidExternalId(arr[6])) &&
+        (arr.size() < 8 || isValidExternalId(arr[7])) &&
+        (arr.size() < 9 || isValidExternalId(arr[8])) &&
+        (arr.size() < 10 || isValidExternalId(arr[9]));
+    }
+
+    function isValidAttachmentStrings(arr, expectedSize, minLen, maxLen) {
+      return arr is list &&
+        arr.size() == expectedSize &&
+        (arr.size() < 1 || (arr[0] is string && arr[0].size() >= minLen && arr[0].size() <= maxLen)) &&
+        (arr.size() < 2 || (arr[1] is string && arr[1].size() >= minLen && arr[1].size() <= maxLen)) &&
+        (arr.size() < 3 || (arr[2] is string && arr[2].size() >= minLen && arr[2].size() <= maxLen)) &&
+        (arr.size() < 4 || (arr[3] is string && arr[3].size() >= minLen && arr[3].size() <= maxLen)) &&
+        (arr.size() < 5 || (arr[4] is string && arr[4].size() >= minLen && arr[4].size() <= maxLen)) &&
+        (arr.size() < 6 || (arr[5] is string && arr[5].size() >= minLen && arr[5].size() <= maxLen)) &&
+        (arr.size() < 7 || (arr[6] is string && arr[6].size() >= minLen && arr[6].size() <= maxLen)) &&
+        (arr.size() < 8 || (arr[7] is string && arr[7].size() >= minLen && arr[7].size() <= maxLen)) &&
+        (arr.size() < 9 || (arr[8] is string && arr[8].size() >= minLen && arr[8].size() <= maxLen)) &&
+        (arr.size() < 10 || (arr[9] is string && arr[9].size() >= minLen && arr[9].size() <= maxLen));
+    }
+
+    function isValidDriveFolderId(val) {
+      return val is string && val.size() <= 128 && val.matches('^([A-Za-z0-9_\\-]{5,128})?$');
+    }
+
+    function isValidDriveViewUrl(val) {
+      return val is string &&
+        val.size() >= 25 &&
+        val.size() <= 500 &&
+        val.matches('^https://(drive|docs)\\.google\\.com/.*$');
+    }
+
+    function isValidDriveFileUrls(arr) {
+      return arr is list &&
+        arr.size() <= 10 &&
+        (arr.size() < 1 || isValidDriveViewUrl(arr[0])) &&
+        (arr.size() < 2 || isValidDriveViewUrl(arr[1])) &&
+        (arr.size() < 3 || isValidDriveViewUrl(arr[2])) &&
+        (arr.size() < 4 || isValidDriveViewUrl(arr[3])) &&
+        (arr.size() < 5 || isValidDriveViewUrl(arr[4])) &&
+        (arr.size() < 6 || isValidDriveViewUrl(arr[5])) &&
+        (arr.size() < 7 || isValidDriveViewUrl(arr[6])) &&
+        (arr.size() < 8 || isValidDriveViewUrl(arr[7])) &&
+        (arr.size() < 9 || isValidDriveViewUrl(arr[8])) &&
+        (arr.size() < 10 || isValidDriveViewUrl(arr[9]));
+    }
+
+    function isValidSpecificItems(arr) {
+      return arr is list &&
+        arr.size() >= 1 &&
+        arr.size() <= 24 &&
+        arr[0] is string &&
+        arr.hasOnly([
+          'accident',
+          'theft',
+          'rain_leak',
+          'cracking',
+          'water_leak',
+          'condensation',
+          'mold',
+          'fittings',
+          'construction_defect',
+          'electrical_trouble',
+          'plumbing_trouble',
+          'hvac_trouble',
+          'indoor_sound',
+          'noise_vibration',
+          'abnormal_sound',
+          'neighbor_damage',
+          'neighbor_consideration',
+          'design_issue',
+          'privacy_claim',
+          'response_delay',
+          'customer_service',
+          'budget_increase',
+          'communication_lack',
+          'other'
+        ]);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'department', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'department', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.department is string && data.department.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClaimReport(data) {
+      return data.keys().hasAll([
+          'reportNumber', 'fiscalTerm', 'authorId', 'authorName', 'recordType',
+          'title', 'occurredAt', 'receivedAt', 'receiverName', 'receptionChannel',
+          'customerName', 'siteName', 'claimantName', 'specificItems', 'specificItemOther',
+          'description', 'rootCause', 'responseStatus', 'initialResponseTime',
+          'projectNumber', 'handoverPeriod', 'contractStaff', 'constructionStaff',
+          'companyLossAmount', 'status', 'attachmentExternalIds', 'attachmentFileNames',
+          'attachmentMimeTypes', 'driveFolderId', 'driveFileUrls', 'driveFileNames',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reportNumber', 'fiscalTerm', 'authorId', 'authorName', 'recordType',
+          'title', 'occurredAt', 'receivedAt', 'receiverName', 'receptionChannel',
+          'customerName', 'siteName', 'claimantName', 'specificItems', 'specificItemOther',
+          'description', 'rootCause', 'responseStatus', 'initialResponseTime',
+          'projectNumber', 'handoverPeriod', 'contractStaff', 'constructionStaff',
+          'companyLossAmount', 'status', 'attachmentExternalIds', 'attachmentFileNames',
+          'attachmentMimeTypes', 'driveFolderId', 'driveFileUrls', 'driveFileNames',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.reportNumber is string && data.reportNumber.size() >= 10 && data.reportNumber.size() <= 32 &&
+        data.reportNumber.matches('^(CLM|MCL)-[0-9]{8}-[A-Z0-9]{4,8}$') &&
+        data.fiscalTerm is int && data.fiscalTerm >= 1 && data.fiscalTerm <= 200 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.recordType in ['mistake', 'claim'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.occurredAt is string && data.occurredAt.size() >= 10 && data.occurredAt.size() <= 16 &&
+        data.occurredAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2})?$') &&
+        data.receivedAt is string && data.receivedAt.size() <= 16 &&
+        data.receivedAt.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2})?)?$') &&
+        data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 100 &&
+        data.receptionChannel in ['email', 'phone', 'direct', 'letter'] &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 160 &&
+        data.claimantName is string && data.claimantName.size() <= 100 &&
+        isValidSpecificItems(data.specificItems) &&
+        data.specificItemOther is string && data.specificItemOther.size() <= 200 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 4000 &&
+        data.rootCause is string && data.rootCause.size() <= 3000 &&
+        data.responseStatus is string && data.responseStatus.size() <= 3000 &&
+        data.initialResponseTime is string && data.initialResponseTime.size() <= 64 &&
+        data.projectNumber is string && data.projectNumber.size() <= 64 &&
+        data.handoverPeriod is string && data.handoverPeriod.size() <= 64 &&
+        data.contractStaff is string && data.contractStaff.size() <= 100 &&
+        data.constructionStaff is string && data.constructionStaff.size() <= 100 &&
+        data.companyLossAmount is int && data.companyLossAmount >= 0 && data.companyLossAmount <= 10000000000 &&
+        data.status in ['draft', 'submitted', 'investigating', 'resolved', 'closed'] &&
+        isValidAttachmentExternalIds(data.attachmentExternalIds) &&
+        isValidAttachmentStrings(data.attachmentFileNames, data.attachmentExternalIds.size(), 1, 200) &&
+        isValidAttachmentStrings(data.attachmentMimeTypes, data.attachmentExternalIds.size(), 1, 120) &&
+        isValidDriveFolderId(data.driveFolderId) &&
+        isValidDriveFileUrls(data.driveFileUrls) &&
+        isValidAttachmentStrings(data.driveFileNames, data.driveFileUrls.size(), 1, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClaimActivity(data, reportId) {
+      return data.keys().hasAll(['reportId', 'reportAuthorId', 'authorId', 'authorName', 'actionType', 'note', 'createdAt']) &&
+        data.keys().hasOnly(['reportId', 'reportAuthorId', 'authorId', 'authorName', 'actionType', 'note', 'createdAt']) &&
+        data.reportId is string && data.reportId == reportId && isValidId(data.reportId) &&
+        isValidId(data.reportAuthorId) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.actionType in ['created', 'updated', 'progress_updated', 'status_changed', 'comment', 'attachment_added'] &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'department', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Collection: /admins/{userId} ---
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // --- Collection: /claims/{claimId} ---
+    match /claims/{claimId} {
+      allow get: if isVerified() && isValidId(claimId) && (existing().authorId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.authorId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(claimId) &&
+        isValidClaimReport(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status in ['draft', 'submitted'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(claimId) &&
+        isValidClaimReport(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().reportNumber == existing().reportNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Admin full edit
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fiscalTerm', 'recordType', 'title', 'occurredAt', 'receivedAt',
+            'receiverName', 'receptionChannel', 'customerName', 'siteName',
+            'claimantName', 'specificItems', 'specificItemOther', 'description',
+            'rootCause', 'responseStatus', 'initialResponseTime', 'projectNumber',
+            'handoverPeriod', 'contractStaff', 'constructionStaff',
+            'companyLossAmount', 'status', 'attachmentExternalIds',
+            'attachmentFileNames', 'attachmentMimeTypes', 'driveFolderId',
+            'driveFileUrls', 'driveFileNames', 'updatedAt'
+          ])) ||
+          (
+            existing().status != 'closed' &&
+            existing().authorId == request.auth.uid &&
+            (
+              // Action: Author full edit
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fiscalTerm', 'recordType', 'title', 'occurredAt', 'receivedAt',
+                'receiverName', 'receptionChannel', 'customerName', 'siteName',
+                'claimantName', 'specificItems', 'specificItemOther', 'description',
+                'rootCause', 'responseStatus', 'initialResponseTime', 'projectNumber',
+                'handoverPeriod', 'contractStaff', 'constructionStaff',
+                'companyLossAmount', 'status', 'attachmentExternalIds',
+                'attachmentFileNames', 'attachmentMimeTypes', 'driveFolderId',
+                'driveFileUrls', 'driveFileNames', 'updatedAt'
+              ]) ||
+              // Action: Author progress update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'rootCause', 'responseStatus', 'status', 'updatedAt'
+              ]) ||
+              // Action: Author status transition
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(claimId) &&
+        (isAdmin() || existing().authorId == request.auth.uid);
+
+      // --- Subcollection: /claims/{claimId}/activities/{activityId} ---
+      match /activities/{activityId} {
+        allow get: if isVerified() &&
+          isValidId(claimId) &&
+          isValidId(activityId) &&
+          exists(/databases/$(database)/documents/claims/$(claimId)) &&
+          (get(/databases/$(database)/documents/claims/$(claimId)).data.authorId == request.auth.uid || isAdmin());
+
+        allow list: if isVerified() &&
+          isValidId(claimId) &&
+          (
+            resource.data.reportAuthorId == request.auth.uid ||
+            resource.data.authorId == request.auth.uid ||
+            isBootstrappedAdmin()
+          );
+
+        allow create: if isVerified() &&
+          isValidId(claimId) &&
+          isValidId(activityId) &&
+          isValidClaimActivity(incoming(), claimId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/claims/$(claimId)) &&
+          incoming().reportAuthorId == get(/databases/$(database)/documents/claims/$(claimId)).data.authorId &&
+          (get(/databases/$(database)/documents/claims/$(claimId)).data.authorId == request.auth.uid || isAdmin());
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "クレーム報告書管理システム",
+  "description": "製品クレーム報告書の作成・調査記録・HStorage連携による証拠画像アーカイブ管理アプリケーション",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
